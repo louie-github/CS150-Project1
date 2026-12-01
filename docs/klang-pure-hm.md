@@ -469,7 +469,7 @@ All of these are **IO descriptions** (i.e. `IO String`, `String -> IO Unit`,
 |-------------|------|---------|
 | `outputIO : String -> IO Unit` | writes to stdout, no newline |
 | `outputLnIO : String -> IO Unit` | writes to stdout + newline |
-| `inputIO : IO String` | reads one line of stdin, **including the trailing `\n`** (verified: typing `abc` yields `"abc\n"`; strip it with `str_slice` or use `str_contains`/`str_replace`). EOF yields `""`. |
+| `inputIO : IO String` | reads one line of stdin. Interactive input was verified to include the trailing `\n`. With redirected stdin under the browser-backed `klangb --run`, lines arrived without the delimiter. EOF yields `""`. |
 | `eprint : String -> IO Unit` | writes to stderr (no newline unless you supply one) |
 | `args : IO [String]` | program argv (list of strings) |
 | `time_ms : IO Int` | milliseconds since some epoch |
@@ -634,7 +634,7 @@ Exit status `1` accompanies every diagnostic.
 5. `main` itself must be declared with `let main : IO Unit = ...;`.
 6. Concatenate strings with `str_concat`, never `++`.
 7. `args` is `IO [String]`; bind it with `let!`.
-8. `inputIO` includes the trailing newline.
+8. Check for a trailing newline before stripping it from `inputIO`. Interactive and redirected input differ in the browser-backed runner.
 9. `show` renders any value generically; use it for debugging output.
 10. Prefer writing helper functions with explicit annotations: they make
     inference errors far clearer.

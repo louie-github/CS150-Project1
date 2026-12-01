@@ -4,16 +4,26 @@ let operatorSpellings: [String] = [
   "=", "<", ">", "!", "+", "-", "*", "/"
 ];
 
+let operatorIs (expected: String): Parser String =
+  Parser (fn input =>
+    match runParser (exact expected) input {
+      Parsed actual rest =>
+        if str_len rest == 0 then Parsed actual rest
+        else {
+          let next = str_at rest 0;
+          let equalPrefix = expected == "=" || expected == "!" || expected == "<" || expected == ">";
+          if (equalPrefix && next == "=") || (expected == "=" && next == ">") then
+            Failed input (str_concat "expected " expected)
+          else Parsed actual rest
+        };
+      Failed rest message => Failed rest message;
+    });
+
 let operator: Parser String = {
   letrec firstMatch (spellings: [String]): Parser String =
     match spellings {
-      [] => failP;
-      spelling :: rest => orP (exact spelling) (firstMatch rest);
+      [] => failP "expected operator";
+      spelling :: rest => orP (operatorIs spelling) (firstMatch rest);
     };
   firstMatch operatorSpellings
-};
-
-let operatorIs (expected: String): Parser String = do (bindP) {
-  let! actual = operator;
-  if actual == expected then pureP actual else failP
 };

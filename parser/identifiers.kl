@@ -29,10 +29,11 @@ letrec contains (items: [String]) (target: String): Bool =
         contains rest target;
   };
 
-let validIdentifier: Parser String = do (bindP) {
-  let! name = identifier;
-  if contains reservedKeywords name then
-    failP
-  else
-    pureP name
-};
+let validIdentifier: Parser String =
+  Parser (fn input =>
+    match runParser identifier input {
+      Parsed name rest =>
+        if contains reservedKeywords name then Failed input "expected a non-reserved identifier"
+        else Parsed name rest;
+      Failed _ _ => Failed input "expected identifier";
+    });

@@ -17,9 +17,23 @@ let numberLiteral: Parser Float = {
     let! digits = someP digit;
     pureP (str_join ("." :: digits))
   };
-  mapP string_to_float (do (bindP) {
+  letrec trimZeros (digits: [String]): [String] =
+    match digits {
+      "0" :: rest => trimZeros rest;
+      _ => digits;
+    };
+  do (bindP) {
     let! digits = someP digit;
     let! suffix = orP fraction (pureP ".0");
-    pureP (str_concat (str_join digits) suffix)
-  })
+    let integer = str_join (trimZeros digits);
+    let size = str_len integer;
+    # IEEE 754 overflow midpoint (2^1024 - 2^970), which rounds to infinity.
+    let overflow = "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792";
+    if size > 309 || (size == 309 && str_compare integer overflow >= 0) then
+      failP "number literal is out of range"
+    else {
+      let whole = if size == 0 then "0" else integer;
+      pureP (string_to_float (str_concat whole suffix))
+    }
+  }
 };

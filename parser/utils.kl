@@ -1,137 +1,143 @@
-#===== Parser Types =====
-type ParseResult t  
-  = Parsed t String 
-  | Failed;
+# A failure carries the source suffix at the error. Shorter suffixes are farther
+# into the source, and retrying with the original suffix restores the position.
+type ParseResult t = Parsed t String | Failed String String;
+type Parser t = Parser (String -> ParseResult t);
 
-type Parser t = 
-  Parser (String -> ParseResult t);
-
-
-#=====| Basic Fundamental and Monadic Functions |=====
-# parse :: Parser a -> String -> ParseResult a
-let parse (parser: Parser a) (inp: String): ParseResult a =
+let runParser (parser: Parser a) (input: String): ParseResult a =
   match parser {
-    Parser f => f inp;
+    Parser f => f input;
   };
-  
-# pureP :: a -> Parser a
-let pureP (x: a): Parser a =
-  Parser (fn inp => Parsed x inp);
 
-# failP :: Parser a
-let failP: Parser a = Parser (fn _ => Failed);
-  
-# mapP :: (a -> b) -> Parser a -> Parser b
-# Transform a parser's primary result
-let mapP (f: a -> b) (orig: Parser a): Parser b =
-  Parser (fn inp =>
-    match parse orig inp {
-      Failed =>
-        Failed;
-   
-      Parsed x rest =>
-        Parsed (f x) rest;
+let pureP (value: a): Parser a =
+  Parser (fn input => Parsed value input);
+
+let failP (message: String): Parser a =
+  Parser (fn input => Failed input message);
+
+let bindP (parser: Parser a) (next: a -> Parser b): Parser b =
+  Parser (fn input =>
+    match runParser parser input {
+      Failed rest message => Failed rest message;
+      Parsed value rest => runParser (next value) rest;
     });
 
-# applyP :: Parser (a -> b) -> Parser a -> Parser b
-# Sequence predetermined parsers
-let applyP (parser1: Parser (a -> b)) (parser2: Parser a): Parser b =
-  Parser (fn inp =>
-    match parse parser1 inp {
-      Failed =>
-        Failed;
-   
-      Parsed f rest =>
-        parse (mapP f parser2) rest;
+let mapP (f: a -> b) (parser: Parser a): Parser b =
+  bindP parser (fn value => pureP (f value));
+
+let applyP (parser: Parser (a -> b)) (argument: Parser a): Parser b =
+  bindP parser (fn f => mapP f argument);
+
+let deferP (parser: Unit -> Parser a): Parser a =
+  Parser (fn input => runParser (parser unit) input);
+
+let orP (first: Parser a) (second: Parser a): Parser a =
+  Parser (fn input =>
+    match runParser first input {
+      Failed firstRest firstMessage =>
+        match runParser second input {
+          Failed rest message =>
+            if str_len firstRest <= str_len rest then Failed firstRest firstMessage
+            else Failed rest message;
+          Parsed value rest => Parsed value rest;
+        };
+      Parsed value rest => Parsed value rest;
     });
 
-
-# bind :: Parser a -> (a -> Parser b) -> Parser b
-# Select next parser using an earlier result
-let bindP (parser1: Parser a) (cont: a -> Parser b): Parser b =
-  Parser (fn inp =>
-    match parse parser1 inp {
-      Failed =>
-        Failed;
-   
-      Parsed result rest =>
-        # `cont result` gives `parser2`
-        parse (cont result) rest;
+let optionalP (parser: Parser a): Parser (Option a) =
+  Parser (fn input =>
+    match runParser parser input {
+      Failed rest message =>
+        if str_len rest < str_len input then Failed rest message
+        else Parsed None input;
+      Parsed value rest => Parsed (Some value) rest;
     });
 
-#=====| Basic Unit Parsers |=====
-
-# Fundamental Consuming Parser
-# item :: Parser String
-# Get the first item of the input
-let item: Parser String = Parser (fn inp =>
-  if str_len inp == 0 then
-    Failed
-  else
-    Parsed
-      (str_at inp 0)
-      (str_slice inp 1 (str_len inp)));
-
-#=====| Combinator Parsers |=====
-# orP :: Parser a -> Parser a -> Parser a
-# Choosing an alternative parsers on failure
-let orP (parser1: Parser a) (parser2: Parser a): Parser a =
-  Parser (fn inp =>
-    match parse parser1 inp {
-      Failed =>
-        parse parser2 inp;
-   
-      Parsed x rest =>
-        Parsed x rest;
-    });
-
-#=====| Helper functions |=====
-# satisfies :: (String -> Bool) -> Parser String
-# Checks if the input is the same as the predetermined string
-let satisfies (pred: String -> Bool): Parser String = do (bindP) {
-  let! c = item;
- 
-  if pred c then
-    pureP c
-  else
-    failP
+let manyP (parser: Parser a): Parser [a] = {
+  letrec collect (values: [a]) (input: String): ParseResult [a] =
+    match runParser parser input {
+      Failed rest message =>
+        if str_len rest < str_len input then Failed rest message
+        else Parsed (list_reverse values) input;
+      Parsed value rest =>
+        # A successful iteration must consume input, or repetition would loop forever.
+        if str_len rest >= str_len input then Failed input "repeated parser did not consume input"
+        else collect (value :: values) rest;
+    };
+  Parser (fn input => collect [] input)
 };
 
-# manyP :: Parser a -> Parser [a]
-# Zero or More ; p must consume input on every success
-letrec manyP (p: Parser a): Parser [a] = Parser (fn input =>
-  match parse p input {
-    Failed =>
-      Parsed [] input;
- 
-    Parsed x rest =>
-      # explicit check if the string got shorter
-      if str_len rest >= str_len input then Failed
-      else parse (mapP (fn xs => x :: xs) (manyP p)) rest;
+let someP (parser: Parser a): Parser [a] = do (bindP) {
+  let! first = parser;
+  let! rest = manyP parser;
+  pureP (first :: rest)
+};
+
+# Read a separated list. Only record types permit the final separator.
+let separatedP (element: Parser a) (separator: Parser b) (allowTrailing: Bool): Parser [a] = {
+  letrec collect (values: [a]) (input: String): ParseResult [a] =
+    match runParser separator input {
+      Failed rest message =>
+        if str_len rest < str_len input then Failed rest message
+        else Parsed (list_reverse values) input;
+      Parsed _ afterSeparator =>
+        match runParser element afterSeparator {
+          Failed rest message =>
+            if allowTrailing && str_len rest == str_len afterSeparator then
+              Parsed (list_reverse values) afterSeparator
+            else Failed rest message;
+          Parsed value rest =>
+            if str_len rest >= str_len input then Failed input "list parser did not consume input"
+            else collect (value :: values) rest;
+        };
+    };
+  bindP (optionalP element) (fn first =>
+    match first {
+      None => pureP [];
+      Some value => Parser (fn input => collect [value] input);
+    })
+};
+
+let chainl1 (operand: Parser a) (op: Parser (a -> a -> a)): Parser a = {
+  letrec chain (left: a) (input: String): ParseResult a =
+    match runParser op input {
+      Failed rest message =>
+        if str_len rest < str_len input then Failed rest message
+        else Parsed left input;
+      Parsed combine afterOp =>
+        match runParser operand afterOp {
+          Failed rest message => Failed rest message;
+          Parsed right rest =>
+            if str_len rest >= str_len input then Failed input "operator chain did not consume input"
+            else chain (combine left right) rest;
+        };
+    };
+  bindP operand (fn left => Parser (fn input => chain left input))
+};
+
+let eof: Parser Unit = Parser (fn input =>
+  if str_len input == 0 then Parsed unit input else Failed input "expected end of input");
+
+let satisfies (pred: String -> Bool): Parser String =
+  Parser (fn input =>
+    if str_len input == 0 then Failed input "expected a character"
+    else {
+      let c = str_at input 0;
+      if pred c then Parsed c (str_slice input 1 (str_len input))
+      else Failed input "unexpected character"
+    });
+
+let item: Parser String = satisfies (fn _ => true);
+
+let exact (wanted: String): Parser String =
+  Parser (fn input => {
+    let size = str_len wanted;
+    let length = str_len input;
+    if size > length then Failed input (str_concat "expected " wanted)
+    else if str_slice input 0 size == wanted then Parsed wanted (str_slice input size length)
+    else Failed input (str_concat "expected " wanted)
   });
 
-# someP :: Parser a -> Parser [a]
-# One or more
-let someP (p: Parser a): Parser [a] = do (bindP) {
-  let! x = p;
-  let! xs = manyP p;
-  pureP (x :: xs)
-};
-
-#=====| Character and Text Parsers |=====
-
-let char (wanted: String): Parser String =  #checks against a character
-    satisfies (fn c => c == wanted);
-
-letrec exact (s: String): Parser String =   #checks against a string
-  if str_len s == 0 then
-    pureP ""
-  else do (bindP) {
-    char (str_at s 0);
-    exact (str_slice s 1 (str_len s));
-    pureP s
-  };
+let char (wanted: String): Parser String = exact wanted;
 
 let digit: Parser String = satisfies (fn c =>
-  str_ord c >= 48 && str_ord c <= 57  # ASCII range of 0-9
-);
+  str_ord c >= 48 && str_ord c <= 57);

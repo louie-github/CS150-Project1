@@ -1,0 +1,263 @@
+let lexeme (parser: Parser a): Parser a = do (bindP) {
+  let! value = parser;
+  skipTrivia;
+  pureP value
+};
+
+let symbol (text: String): Parser String = lexeme (exact text);
+let opToken (text: String): Parser String = lexeme (operatorIs text);
+let nameToken: Parser String = lexeme validIdentifier;
+
+let keyword (wanted: String): Parser String = lexeme (Parser (fn input =>
+  match runParser identifier input {
+    Parsed name rest =>
+      if name == wanted then Parsed name rest
+      else Failed input (str_concat "expected " wanted);
+    Failed _ _ => Failed input (str_concat "expected " wanted);
+  }));
+
+let betweenP (openToken: Parser a) (body: Parser b) (closeToken: Parser c): Parser b =
+  do (bindP) {
+    openToken;
+    let! value = body;
+    closeToken;
+    pureP value
+  };
+
+let parens (body: Parser a): Parser a = betweenP (symbol "(") body (symbol ")");
+let braces (body: Parser a): Parser a = betweenP (symbol "{") body (symbol "}");
+
+let keywordValue (word: String) (value: a): Parser a =
+  mapP (fn _ => value) (keyword word);
+
+# Type, function-type parameters, and record-type fields.
+let parsePrimitiveType: Parser Type =
+  orP (keywordValue "number" NumberType)
+    (orP (keywordValue "boolean" BoolType)
+      (orP (keywordValue "string" StringType) (keywordValue "null" NullType)));
+
+let parseParameter (typ: Parser Type): Parser Parameter = do (bindP) {
+  let! name = nameToken;
+  symbol ":";
+  let! value = typ;
+  pureP (Parameter name value)
+};
+
+let parseParameters (typ: Parser Type): Parser [Parameter] =
+  parens (separatedP (parseParameter typ) (symbol ",") false);
+
+let parseFunctionType (typ: Parser Type): Parser Type = do (bindP) {
+  let! parameters = parseParameters typ;
+  opToken "=>";
+  let! result = typ;
+  pureP (FuncType parameters result)
+};
+
+let parseTypeField (typ: Parser Type): Parser TypeField = do (bindP) {
+  let! name = nameToken;
+  symbol ":";
+  let! value = typ;
+  pureP (TypeField name value)
+};
+
+let parseRecordType (typ: Parser Type): Parser Type =
+  mapP RecordType (braces (separatedP (parseTypeField typ) (symbol ";") true));
+
+letrec typeRule (_: Unit): Parser Type = {
+  let typ = deferP typeRule;
+  orP parsePrimitiveType (orP (parseFunctionType typ) (parseRecordType typ))
+};
+
+let parseType: Parser Type = deferP typeRule;
+
+let parseTypeAnnotation: Parser Type = do (bindP) {
+  symbol ":";
+  parseType
+};
+
+# Primary forms receive the expression parser for nested expressions.
+let parseAtomicExpr: Parser Expr =
+  orP (mapP NumberExpr (lexeme numberLiteral))
+    (orP (mapP StringExpr (lexeme stringLiteral))
+      (orP (keywordValue "true" (BoolExpr true))
+        (orP (keywordValue "false" (BoolExpr false))
+          (orP (keywordValue "null" NullExpr) (mapP VarExpr nameToken)))));
+
+let parseRecordField (expr: Parser Expr): Parser RecordField = do (bindP) {
+  let! name = nameToken;
+  symbol ":";
+  let! value = expr;
+  pureP (RecordField name value)
+};
+
+let parseRecordExpr (expr: Parser Expr): Parser Expr =
+  mapP RecordExpr (braces (separatedP (parseRecordField expr) (symbol ",") false));
+
+let parseArrowBody (expr: Parser Expr): Parser Expr =
+  Parser (fn input =>
+    match runParser (char "{") input {
+      Parsed _ _ => Failed input "parenthesize a record literal in an arrow body";
+      Failed _ _ => runParser expr input;
+    });
+
+let parseArrowFunction (expr: Parser Expr): Parser Expr = do (bindP) {
+  let! parameters = parseParameters parseType;
+  let! result = parseTypeAnnotation;
+  opToken "=>";
+  let! body = parseArrowBody expr;
+  pureP (FnExpr parameters result body)
+};
+
+let parsePrimary (expr: Parser Expr): Parser Expr =
+  orP parseAtomicExpr
+    (orP (parseArrowFunction expr)
+      (orP (parens expr) (parseRecordExpr expr)));
+
+let parseCallSuffix (expr: Parser Expr): Parser (Expr -> Expr) =
+  mapP (fn args => fn callee => AppExpr callee args)
+    (parens (separatedP expr (symbol ",") false));
+
+let parseFieldSuffix: Parser (Expr -> Expr) = do (bindP) {
+  symbol ".";
+  let! name = nameToken;
+  pureP (fn record => FieldExpr record name)
+};
+
+letrec applySuffixes (expr: Expr) (suffixes: [Expr -> Expr]): Expr =
+  match suffixes {
+    [] => expr;
+    suffix :: rest => applySuffixes (suffix expr) rest;
+  };
+
+let parsePostfix (expr: Parser Expr): Parser Expr = do (bindP) {
+  let! primary = parsePrimary expr;
+  let! suffixes = manyP (orP (parseCallSuffix expr) parseFieldSuffix);
+  pureP (applySuffixes primary suffixes)
+};
+
+letrec parseUnary (postfix: Parser Expr): Parser Expr = do (bindP) {
+  let! prefix = optionalP (orP (mapP (fn _ => NotOp) (opToken "!"))
+    (mapP (fn _ => NegateOp) (opToken "-")));
+  match prefix {
+    None => postfix;
+    Some op => mapP (UnaryExpr op) (parseUnary postfix);
+  }
+};
+
+let binaryOperator (spelling: String) (op: BinOp): Parser (Expr -> Expr -> Expr) =
+  mapP (fn _ => BinExpr op) (opToken spelling);
+
+let parseMultiplication (unary: Parser Expr): Parser Expr =
+  chainl1 unary (orP (binaryOperator "*" MultOp) (binaryOperator "/" DivOp));
+
+let parseAddition (multiplication: Parser Expr): Parser Expr =
+  chainl1 multiplication (orP (binaryOperator "+" AddOp) (binaryOperator "-" SubOp));
+
+let parseComparison (addition: Parser Expr): Parser Expr =
+  chainl1 addition
+    (orP (binaryOperator "<" LessThanOp)
+      (orP (binaryOperator "<=" LessThanEqOp)
+        (orP (binaryOperator ">" GreaterThanOp) (binaryOperator ">=" GreaterThanEqOp))));
+
+let parseEquality (comparison: Parser Expr): Parser Expr =
+  chainl1 comparison (orP (binaryOperator "===" EqOp) (binaryOperator "!==" NotEqOp));
+
+let parseLogicalAnd (equality: Parser Expr): Parser Expr =
+  chainl1 equality (binaryOperator "&&" AndOp);
+
+let parseLogicalOr (logicalAnd: Parser Expr): Parser Expr =
+  chainl1 logicalAnd (binaryOperator "||" OrOp);
+
+let assignmentTarget: Parser (Option String) =
+  orP (do (bindP) {
+    let! name = nameToken;
+    opToken "=";
+    pureP (Some name)
+  }) (pureP None);
+
+letrec expressionRule (_: Unit): Parser Expr = do (bindP) {
+  let expr = deferP expressionRule;
+  let! target = assignmentTarget;
+  match target {
+    Some name => mapP (AssignExpr name) expr;
+    None =>
+      let unary = parseUnary (parsePostfix expr) in
+      parseLogicalOr (parseLogicalAnd (parseEquality (parseComparison
+        (parseAddition (parseMultiplication unary)))));
+  }
+};
+
+let parseExpr: Parser Expr = deferP expressionRule;
+
+# Statement dispatch commits to a rule after its leading keyword or brace.
+let parseLetStmt: Parser Stmt = do (bindP) {
+  let! name = nameToken;
+  let! annotation = optionalP parseTypeAnnotation;
+  opToken "=";
+  let! initializer = parseExpr;
+  symbol ";";
+  pureP (LetStmt name annotation initializer)
+};
+
+let parseBlockBody (statement: Parser Stmt): Parser Stmt = do (bindP) {
+  let! body = manyP statement;
+  symbol "}";
+  pureP (BlockStmt body)
+};
+
+let parseBlock (statement: Parser Stmt): Parser Stmt = do (bindP) {
+  symbol "{";
+  parseBlockBody statement
+};
+
+let parseIfStmt (block: Parser Stmt): Parser Stmt = do (bindP) {
+  let! condition = parens parseExpr;
+  let! yes = block;
+  let! no = optionalP (do (bindP) {
+    keyword "else";
+    block
+  });
+  pureP (IfStmt condition yes no)
+};
+
+let parseWhileStmt (block: Parser Stmt): Parser Stmt = do (bindP) {
+  let! condition = parens parseExpr;
+  let! body = block;
+  pureP (WhileStmt condition body)
+};
+
+let parseExprStmt: Parser Stmt = do (bindP) {
+  let! expr = parseExpr;
+  symbol ";";
+  pureP (ExprStmt expr)
+};
+
+letrec statementRule (_: Unit): Parser Stmt = do (bindP) {
+  let statement = deferP statementRule;
+  let block = parseBlock statement;
+  let! rule = orP (keywordValue "let" parseLetStmt)
+    (orP (keywordValue "if" (parseIfStmt block))
+      (orP (keywordValue "while" (parseWhileStmt block))
+        (orP (mapP (fn _ => parseBlockBody statement) (symbol "{"))
+          (pureP parseExprStmt))));
+  rule
+};
+
+let parseStatement: Parser Stmt = deferP statementRule;
+
+let completeP (body: Parser a): Parser a = do (bindP) {
+  skipTrivia;
+  let! value = body;
+  eof;
+  pureP value
+};
+
+let parseProgram: Parser Program = completeP (mapP Program (manyP parseStatement));
+
+type alias ParseError = { pos: Int, msg: String };
+
+let parse (source: String): Result Program ParseError =
+  match runParser parseProgram source {
+    Parsed program _ => Ok program;
+    Failed rest message => Err { pos = str_len source - str_len rest, msg = message };
+  };

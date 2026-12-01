@@ -1,8 +1,8 @@
 let checkParse (parser: Parser a) (equal: a -> a -> Bool)
     (input: String) (expected: ParseResult a): IO Unit = {
-  let actual = parse parser input;
+  let actual = runParser parser input;
   let passed = match actual, expected {
-    Failed, Failed => true;
+    Failed _ _, Failed _ _ => true;
     Parsed value rest, Parsed expectedValue expectedRest =>
       equal value expectedValue && rest == expectedRest;
     _, _ => false;
@@ -18,6 +18,20 @@ let checkParse (parser: Parser a) (equal: a -> a -> Bool)
 let checkString (parser: Parser String) (input: String) (expected: ParseResult String): IO Unit =
   checkParse parser (fn actual expected => actual == expected) input expected;
 
+let testArithmeticGrammar: IO Unit = do (bindIO) {
+  let checkExpr = checkParse (completeP parseExpr) (fn actual expected => show actual == show expected);
+  let one = NumberExpr 1.0;
+  let two = NumberExpr 2.0;
+  let three = NumberExpr 3.0;
+  checkExpr "2 + 2" (Parsed (BinExpr AddOp two two) "");
+  checkExpr " // leading\n1 + 2 * 3 // trailing" (Parsed (BinExpr AddOp one (BinExpr MultOp two three)) "");
+  checkExpr "3 - 2 - 1" (Parsed (BinExpr SubOp (BinExpr SubOp three two) one) "");
+  checkExpr "2 +" (Failed "" "");
+  checkExpr "2 + 2 trailing" (Failed "" "");
+  checkString (mapP (fn _ => "") (manyP (pureP unit))) "" (Failed "" "");
+  outputLnIO "Arithmetic grammar tests passed"
+};
+
 let testOperators: IO Unit = do (bindIO) {
   let checkOperator = checkString operator;
   checkOperator "===x" (Parsed "===" "x");
@@ -29,11 +43,11 @@ let testOperators: IO Unit = do (bindIO) {
   checkOperator "||x" (Parsed "||" "x");
   checkOperator "/x" (Parsed "/" "x");
   checkString (operatorIs "=") "=x" (Parsed "=" "x");
-  checkString (operatorIs "=") "===x" Failed;
-  checkString (operatorIs "=") "=>x" Failed;
-  checkString (operatorIs "<") "<=x" Failed;
-  checkString (operatorIs "===") "= = =" Failed;
-  checkOperator "& &" Failed;
+  checkString (operatorIs "=") "===x" (Failed "" "");
+  checkString (operatorIs "=") "=>x" (Failed "" "");
+  checkString (operatorIs "<") "<=x" (Failed "" "");
+  checkString (operatorIs "===") "= = =" (Failed "" "");
+  checkOperator "& &" (Failed "" "");
   outputLnIO "Operator tests passed"
 };
 
@@ -43,7 +57,7 @@ let testTrivia: IO Unit = do (bindIO) {
   checkSkip skipWhitespace "// comment" (Parsed unit "// comment");
   checkSkip skipComment "// comment\r\nname" (Parsed unit "\r\nname");
   checkSkip skipComment "//" (Parsed unit "");
-  checkSkip skipComment "/name" Failed;
+  checkSkip skipComment "/name" (Failed "" "");
   checkSkip skipTrivia " \t// first\r\n // second\nname" (Parsed unit "name");
   checkSkip skipTrivia "\n// comment at EOF" (Parsed unit "");
   checkSkip skipTrivia "" (Parsed unit "");
@@ -56,10 +70,10 @@ let testIdentifiers: IO Unit = do (bindIO) {
   checkIdentifier "a" (Parsed "a" "");
   checkIdentifier "_x9Z;" (Parsed "_x9Z" ";");
   checkIdentifier "letter9" (Parsed "letter9" "");
-  checkIdentifier "let;" Failed;
-  checkIdentifier "string" Failed;
-  checkIdentifier "9abc" Failed;
-  checkIdentifier "" Failed;
+  checkIdentifier "let;" (Failed "" "");
+  checkIdentifier "string" (Failed "" "");
+  checkIdentifier "9abc" (Failed "" "");
+  checkIdentifier "" (Failed "" "");
   outputLnIO "Identifier tests passed"
 };
 
@@ -71,9 +85,13 @@ let testNumbers: IO Unit = do (bindIO) {
   checkNumber "00.25" (Parsed 0.25 "");
   checkNumber "1.field" (Parsed 1.0 ".field");
   checkNumber "1." (Parsed 1.0 ".");
-  checkNumber ".5" Failed;
-  checkNumber "-1" Failed;
-  checkNumber "" Failed;
+  checkNumber ".5" (Failed "" "");
+  checkNumber "-1" (Failed "" "");
+  checkNumber "" (Failed "" "");
+  let zeros = "00000000000000000000000000000000000000000000000000000000000000000000000000000000";
+  let longZeros = str_join [zeros, zeros, zeros, zeros];
+  checkNumber (str_concat longZeros "2.5") (Parsed 2.5 "");
+  checkNumber (str_concat "1" longZeros) (Failed "" "");
   outputLnIO "Number literal tests passed"
 };
 
@@ -104,13 +122,72 @@ let testStrings: IO Unit = do (bindIO) {
     "The final line leaves the following token untouched."
   ];
   checkLiteral longEscaped (Parsed longDecoded "next");
-  checkLiteral "\"\\q\"" Failed;
-  checkLiteral "\"valid\\nthen invalid\\x\"" Failed;
-  checkLiteral "\"a\nb\"" Failed;
-  checkLiteral "\"a\rb\"" Failed;
-  checkLiteral "\"unfinished" Failed;
-  checkLiteral "\"unfinished\\" Failed;
-  checkLiteral "\"" Failed;
-  checkLiteral "bare" Failed;
+  checkLiteral "\"\\q\"" (Failed "" "");
+  checkLiteral "\"valid\\nthen invalid\\x\"" (Failed "" "");
+  checkLiteral "\"a\nb\"" (Failed "" "");
+  checkLiteral "\"a\rb\"" (Failed "" "");
+  checkLiteral "\"unfinished" (Failed "" "");
+  checkLiteral "\"unfinished\\" (Failed "" "");
+  checkLiteral "\"" (Failed "" "");
+  checkLiteral "bare" (Failed "" "");
   outputLnIO "String literal tests passed"
+};
+
+let checkProgramParse (source: String) (expected: Program): IO Unit =
+  match parse source {
+    Ok actual =>
+      if show actual == show expected then pureIO unit
+      else do (bindIO) {
+        outputLnIO (str_join ["Expected ", show expected, ", got ", show actual]);
+        exit 1
+      };
+    Err error => do (bindIO) {
+      outputLnIO (str_join ["Expected a program for ", show source, ", got ", show error]);
+      exit 1
+    };
+  };
+
+let checkParseError (source: String) (pos: Int): IO Unit =
+  match parse source {
+    Err error =>
+      if error.pos == pos then pureIO unit
+      else do (bindIO) {
+        outputLnIO (str_join ["Expected error at ", show pos, " for ", show source,
+          ", got ", show error]);
+        exit 1
+      };
+    Ok program => do (bindIO) {
+      outputLnIO (str_join ["Expected parse failure for ", show source, ", got ", show program]);
+      exit 1
+    };
+  };
+
+let testProgramGrammar: IO Unit = do (bindIO) {
+  let one = NumberExpr 1.0;
+  let two = NumberExpr 2.0;
+  checkProgramParse " // empty\n " (Program []);
+  checkProgramParse "x = y = 1; (f)(1, 2).x();" (Program [
+    ExprStmt (AssignExpr "x" (AssignExpr "y" one)),
+    ExprStmt (AppExpr (FieldExpr (AppExpr (VarExpr "f") [one, two]) "x") [])
+  ]);
+  checkProgramParse "let f: (x: number, x: string) => { a: number; b: string; } = x;"
+    (Program [LetStmt "f" (Some (FuncType [Parameter "x" NumberType, Parameter "x" StringType]
+      (RecordType [TypeField "a" NumberType, TypeField "b" StringType]))) (VarExpr "x")]);
+  checkProgramParse "let f = (): {} => ({}); if (true) {} else { while (false) {} }"
+    (Program [LetStmt "f" None (FnExpr [] (RecordType []) (RecordExpr [])),
+      IfStmt (BoolExpr true) (BlockStmt []) (Some (BlockStmt [
+        WhileStmt (BoolExpr false) (BlockStmt [])
+      ]))]);
+  checkParseError "let s = \"a\\q\";" 11;
+  checkParseError "let s = \"ab\ncd\";" 11;
+  checkParseError "let s = \"abc;" 13;
+  checkParseError "let x = 1;\n]" 11;
+  checkParseError "(x + 1) = 2;" 8;
+  checkParseError "{ x: 1 };" 3;
+  checkParseError "f(1,);" 4;
+  checkParseError "let x = ({ a: 1, });" 17;
+  checkParseError "let f = (): {} => {};" 18;
+  checkParseError "let f = (x: number): number => ;" 31;
+  checkParseError "let f = (let: number): number => 1;" 9;
+  outputLnIO "Program grammar tests passed"
 };
