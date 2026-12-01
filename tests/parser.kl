@@ -1,0 +1,54 @@
+let checkIdentifier (input: String) (expected: ParseResult String): IO Unit = {
+  let actual = parse validIdentifier input;
+  let passed = match actual, expected {
+    Failed, Failed => true;
+    Parsed name rest, Parsed expectedName expectedRest =>
+      name == expectedName && rest == expectedRest;
+    _, _ => false;
+  };
+  if passed then
+    pureIO unit
+  else do (bindIO) {
+    outputLnIO (str_join ["Input ", show input, ": expected ", show expected, ", got ", show actual]);
+    exit 1
+  }
+};
+
+let testIdentifiers: IO Unit = do (bindIO) {
+  checkIdentifier "a" (Parsed "a" "");
+  checkIdentifier "_x9Z;" (Parsed "_x9Z" ";");
+  checkIdentifier "letter9" (Parsed "letter9" "");
+  checkIdentifier "let;" Failed;
+  checkIdentifier "string" Failed;
+  checkIdentifier "9abc" Failed;
+  checkIdentifier "" Failed;
+  outputLnIO "Identifier tests passed"
+};
+
+let checkNumber (input: String) (expected: ParseResult Float): IO Unit = {
+  let actual = parse numberLiteral input;
+  let passed = match actual, expected {
+    Failed, Failed => true;
+    Parsed value rest, Parsed expectedValue expectedRest =>
+      value <=. expectedValue && value >=. expectedValue && rest == expectedRest;
+    _, _ => false;
+  };
+  if passed then
+    pureIO unit
+  else do (bindIO) {
+    outputLnIO (str_join ["Input ", show input, ": expected ", show expected, ", got ", show actual]);
+    exit 1
+  }
+};
+
+let testNumbers: IO Unit = do (bindIO) {
+  checkNumber "42" (Parsed 42.0 "");
+  checkNumber "00012.50;" (Parsed 12.5 ";");
+  checkNumber "00.25" (Parsed 0.25 "");
+  checkNumber "1.field" (Parsed 1.0 ".field");
+  checkNumber "1." (Parsed 1.0 ".");
+  checkNumber ".5" Failed;
+  checkNumber "-1" Failed;
+  checkNumber "" Failed;
+  outputLnIO "Number literal tests passed"
+};

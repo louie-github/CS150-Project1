@@ -1,0 +1,7 @@
+include "parser.kl";
+include "tests/parser.kl";
+
+let main: IO Unit = do (bindIO) {
+  testIdentifiers;
+  testNumbers
+};

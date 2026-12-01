@@ -85,9 +85,7 @@ let orP (parser1: Parser a) (parser2: Parser a): Parser a =
         Parsed x rest;
     });
 
-#=====| Recognizing Identifiers |======
-
-#====|| Recognizing Identifiers: Helper Functions ||=====
+#=====| Helper functions |=====
 # satisfies :: (String -> Bool) -> Parser String
 # Checks if the input is the same as the predetermined string
 let satisfies (pred: String -> Bool): Parser String = do (bindP) {
@@ -119,8 +117,57 @@ let someP (p: Parser a): Parser [a] = do (bindP) {
   pureP (x :: xs)
 };
 
+
+
+#=====| Recognizing Identifiers |======
+
 #====|| Recognizing Identifiers: Parsing Identifiers ||=====
+
+let digit: Parser String = satisfies (fn c =>
+  str_ord c >= 48 && str_ord c <= 57  # ASCII range of 0-9
+);
+
+# [A-Za-z_][A-Za-z0-9_]*
+let identifier: Parser String = {
+  # Must start with [A-Za-z_]
+  let start: Parser String = satisfies (fn c => {
+    let code = str_ord c;
+    (code >= str_ord "A" && code <= str_ord "Z") ||
+    (code >= str_ord "a" && code <= str_ord "z") ||
+    c == "_"
+  });
+  do (bindP) {
+    let! first = start;
+    # Digits only allowed after first character
+    let! rest = manyP (orP start digit);
+    pureP (str_join (first :: rest))
+  }
+};
+
+
+let reservedKeywords: [String] =
+  ["let", "if", "else", "while", "true", "false", "null", "number", "boolean", "string"];
+
+letrec contains (items: [String]) (target: String): Bool =
+  match items {
+    [] => false;
+    item :: rest =>
+      if item == target then
+        true
+      else
+        contains rest target;
+  };
+
+let validIdentifier: Parser String = do (bindP) {
+  let! name = identifier;
+  if contains reservedKeywords name then
+    failP
+  else
+    pureP name
+};
+
 #===||| Parsing Identifiers: Character and Strings |||====
+
 # If the input's start (char/string/digit) is equal to the predetermined string
 let char (wanted: String): Parser String =  #checks against a character
     satisfies (fn c => c == wanted);
@@ -134,8 +181,7 @@ letrec exact (s: String): Parser String =   #checks against a string
   };
 
 #===||| Parsing Identifiers: Number Literal |||====
-let digit: Parser String = satisfies (fn c =>  #checks against a digit
-  str_ord c >= 48 && str_ord c <= 57); #range of ACSII for numbers
+
 # digitsValue :: Int -> [String] -> Int
 # Accumulate String List of Digits into Integer
 letrec digitsValue (acc: Int) (digits: [String]): Int =
@@ -149,5 +195,15 @@ letrec digitsValue (acc: Int) (digits: [String]): Int =
 let int: Parser Int = 
   mapP (digitsValue 0) (someP digit);
 
-
-let main: IO Unit = outputLnIO "works";
+let numberLiteral: Parser Float = {
+  let fraction: Parser String = do (bindP) {
+    char ".";
+    let! digits = someP digit;
+    pureP (str_join ("." :: digits))
+  };
+  mapP string_to_float (do (bindP) {
+    let! digits = someP digit;
+    let! suffix = orP fraction (pureP ".0");
+    pureP (str_concat (str_join digits) suffix)
+  })
+};
