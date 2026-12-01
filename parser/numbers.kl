@@ -2,7 +2,8 @@
 # Accumulate String List of Digits into Integer
 letrec digitsValue (acc: Int) (digits: [String]): Int =
   match digits {
-    [] => acc;
+    [] =>
+      acc;
     c :: rest =>
       digitsValue (10 * acc + str_ord c - str_ord "0") rest;
   };
@@ -11,16 +12,21 @@ letrec digitsValue (acc: Int) (digits: [String]): Int =
 let int: Parser Int = 
   mapP (digitsValue 0) (someP digit);
 
+# Read a decimal literal and reject values that would overflow Float.
 let numberLiteral: Parser Float = {
+  # Read a decimal point followed by at least one digit.
   let fraction: Parser String = do (bindP) {
     char ".";
     let! digits = someP digit;
     pureP (str_join ("." :: digits))
   };
+  # Remove leading zeros before checking the number's magnitude.
   letrec trimZeros (digits: [String]): [String] =
     match digits {
-      "0" :: rest => trimZeros rest;
-      _ => digits;
+      "0" :: rest =>
+        trimZeros rest;
+      _ =>
+        digits;
     };
   do (bindP) {
     let! digits = someP digit;
@@ -29,11 +35,18 @@ let numberLiteral: Parser Float = {
     let size = str_len integer;
     # IEEE 754 overflow midpoint (2^1024 - 2^970), which rounds to infinity.
     let overflow = "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792";
+    # For two 309-digit ASCII strings, code-point order matches numeric order.
+    # A comparison result of 0 or 1 means the value reaches or exceeds the threshold.
     if size > 309 || (size == 309 && str_compare integer overflow >= 0) then
       failP "number literal is out of range"
-    else {
-      let whole = if size == 0 then "0" else integer;
-      pureP (string_to_float (str_concat whole suffix))
-    }
+    else
+      {
+        let whole =
+          if size == 0 then
+            "0"
+          else
+            integer;
+        pureP (string_to_float (str_concat whole suffix))
+      }
   }
 };

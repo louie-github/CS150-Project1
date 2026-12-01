@@ -19,9 +19,11 @@ let identifier: Parser String = {
 let reservedKeywords: [String] =
   ["let", "if", "else", "while", "true", "false", "null", "number", "boolean", "string"];
 
+# Check whether a string occurs in the list.
 letrec contains (items: [String]) (target: String): Bool =
   match items {
-    [] => false;
+    [] =>
+      false;
     item :: rest =>
       if item == target then
         true
@@ -29,11 +31,15 @@ letrec contains (items: [String]) (target: String): Bool =
         contains rest target;
   };
 
+# Read an identifier and reject reserved words at the starting position.
 let validIdentifier: Parser String =
   Parser (fn input =>
     match runParser identifier input {
       Parsed name rest =>
-        if contains reservedKeywords name then Failed input "expected a non-reserved identifier"
-        else Parsed name rest;
-      Failed _ _ => Failed input "expected identifier";
+        if contains reservedKeywords name then
+          Failed input "expected a non-reserved identifier"
+        else
+          Parsed name rest;
+      Failed _ _ =>
+        Failed input "expected identifier";
     });

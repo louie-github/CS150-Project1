@@ -1,27 +1,43 @@
+# Read a double-quoted string and decode the supported escapes.
 let stringLiteral: Parser String = {
+  # Scan through the closing quote while storing decoded characters in reverse order.
   letrec scan (chars: [String]) (input: String): ParseResult String =
-    if str_len input == 0 then Failed input "unterminated string"
-    else {
-      let rest = str_slice input 1 (str_len input);
-      match str_at input 0 {
-        "\"" => Parsed (str_join (list_reverse chars)) rest;
-        "\n" => Failed input "unescaped newline in string";
-        "\r" => Failed input "unescaped newline in string";
-        "\\" =>
-          if str_len rest == 0 then Failed rest "unterminated escape"
-          else {
-            let afterEscape = str_slice rest 1 (str_len rest);
-            match str_at rest 0 {
-              "\"" => scan ("\"" :: chars) afterEscape;
-              "\\" => scan ("\\" :: chars) afterEscape;
-              "n" => scan ("\n" :: chars) afterEscape;
-              "r" => scan ("\r" :: chars) afterEscape;
-              "t" => scan ("\t" :: chars) afterEscape;
-              _ => Failed rest "unknown string escape";
-            }
-          };
-        c => scan (c :: chars) rest;
-      }
-    };
+    if str_len input == 0 then
+      Failed input "unterminated string"
+    else
+      {
+        let rest = str_slice input 1 (str_len input);
+        match str_at input 0 {
+          "\"" =>
+            Parsed (str_join (restoreOrder chars [])) rest;
+          "\n" =>
+            Failed input "unescaped newline in string";
+          "\r" =>
+            Failed input "unescaped newline in string";
+          "\\" =>
+            if str_len rest == 0 then
+              Failed rest "unterminated escape"
+            else
+              {
+                let afterEscape = str_slice rest 1 (str_len rest);
+                match str_at rest 0 {
+                  "\"" =>
+                    scan ("\"" :: chars) afterEscape;
+                  "\\" =>
+                    scan ("\\" :: chars) afterEscape;
+                  "n" =>
+                    scan ("\n" :: chars) afterEscape;
+                  "r" =>
+                    scan ("\r" :: chars) afterEscape;
+                  "t" =>
+                    scan ("\t" :: chars) afterEscape;
+                  _ =>
+                    Failed rest "unknown string escape";
+                }
+              };
+          c =>
+            scan (c :: chars) rest;
+        }
+      };
   bindP (char "\"") (fn _ => Parser (fn input => scan [] input))
 };

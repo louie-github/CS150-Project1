@@ -1,21 +1,30 @@
+# Read a token and skip the whitespace and comments that follow it.
 let lexeme (parser: Parser a): Parser a = do (bindP) {
   let! value = parser;
   skipTrivia;
   pureP value
 };
 
+# Match literal punctuation and skip following trivia.
 let symbol (text: String): Parser String = lexeme (exact text);
+# Match an operator without consuming the prefix of a longer one.
 let opToken (text: String): Parser String = lexeme (operatorIs text);
+# Read a non-reserved identifier and skip following trivia.
 let nameToken: Parser String = lexeme validIdentifier;
 
+# Match a whole word so a name like letter cannot match let.
 let keyword (wanted: String): Parser String = lexeme (Parser (fn input =>
   match runParser identifier input {
     Parsed name rest =>
-      if name == wanted then Parsed name rest
-      else Failed input (str_concat "expected " wanted);
-    Failed _ _ => Failed input (str_concat "expected " wanted);
+      if name == wanted then
+        Parsed name rest
+      else
+        Failed input (str_concat "expected " wanted);
+    Failed _ _ =>
+      Failed input (str_concat "expected " wanted);
   }));
 
+# Require opening and closing delimiters and return the value parsed between them.
 let betweenP (openToken: Parser a) (body: Parser b) (closeToken: Parser c): Parser b =
   do (bindP) {
     openToken;
@@ -24,18 +33,23 @@ let betweenP (openToken: Parser a) (body: Parser b) (closeToken: Parser c): Pars
     pureP value
   };
 
+# Run the inner parser between parentheses.
 let parens (body: Parser a): Parser a = betweenP (symbol "(") body (symbol ")");
+# Run the inner parser between braces.
 let braces (body: Parser a): Parser a = betweenP (symbol "{") body (symbol "}");
 
+# Return a fixed AST value when the keyword matches.
 let keywordValue (word: String) (value: a): Parser a =
   mapP (fn _ => value) (keyword word);
 
 # Type, function-type parameters, and record-type fields.
+# Recognize the four built-in type names.
 let parsePrimitiveType: Parser Type =
   orP (keywordValue "number" NumberType)
     (orP (keywordValue "boolean" BoolType)
       (orP (keywordValue "string" StringType) (keywordValue "null" NullType)));
 
+# Read a parameter name and its required type annotation.
 let parseParameter (typ: Parser Type): Parser Parameter = do (bindP) {
   let! name = nameToken;
   symbol ":";
@@ -43,9 +57,11 @@ let parseParameter (typ: Parser Type): Parser Parameter = do (bindP) {
   pureP (Parameter name value)
 };
 
+# Read a parenthesized list of parameters with commas between them.
 let parseParameters (typ: Parser Type): Parser [Parameter] =
   parens (separatedP (parseParameter typ) (symbol ",") false);
 
+# Read a parameter list, an arrow, and a return type.
 let parseFunctionType (typ: Parser Type): Parser Type = do (bindP) {
   let! parameters = parseParameters typ;
   opToken "=>";
@@ -53,6 +69,7 @@ let parseFunctionType (typ: Parser Type): Parser Type = do (bindP) {
   pureP (FuncType parameters result)
 };
 
+# Read a record field name and its type.
 let parseTypeField (typ: Parser Type): Parser TypeField = do (bindP) {
   let! name = nameToken;
   symbol ":";
@@ -60,22 +77,27 @@ let parseTypeField (typ: Parser Type): Parser TypeField = do (bindP) {
   pureP (TypeField name value)
 };
 
+# Read record fields separated by semicolons and allow a final semicolon.
 let parseRecordType (typ: Parser Type): Parser Type =
   mapP RecordType (braces (separatedP (parseTypeField typ) (symbol ";") true));
 
+# Choose a type form and defer recursion into nested types.
 letrec typeRule (_: Unit): Parser Type = {
   let typ = deferP typeRule;
   orP parsePrimitiveType (orP (parseFunctionType typ) (parseRecordType typ))
 };
 
+# Expose the type parser with recursion deferred until it receives input.
 let parseType: Parser Type = deferP typeRule;
 
+# Read a colon followed by a type.
 let parseTypeAnnotation: Parser Type = do (bindP) {
   symbol ":";
   parseType
 };
 
 # Primary forms receive the expression parser for nested expressions.
+# Read a literal or a variable reference.
 let parseAtomicExpr: Parser Expr =
   orP (mapP NumberExpr (lexeme numberLiteral))
     (orP (mapP StringExpr (lexeme stringLiteral))
@@ -83,6 +105,7 @@ let parseAtomicExpr: Parser Expr =
         (orP (keywordValue "false" (BoolExpr false))
           (orP (keywordValue "null" NullExpr) (mapP VarExpr nameToken)))));
 
+# Read a record field name and the expression that supplies its value.
 let parseRecordField (expr: Parser Expr): Parser RecordField = do (bindP) {
   let! name = nameToken;
   symbol ":";
@@ -90,16 +113,21 @@ let parseRecordField (expr: Parser Expr): Parser RecordField = do (bindP) {
   pureP (RecordField name value)
 };
 
+# Read a record literal with comma-separated fields.
 let parseRecordExpr (expr: Parser Expr): Parser Expr =
   mapP RecordExpr (braces (separatedP (parseRecordField expr) (symbol ",") false));
 
+# Require parentheses around a record literal at the start of an arrow body.
 let parseArrowBody (expr: Parser Expr): Parser Expr =
   Parser (fn input =>
     match runParser (char "{") input {
-      Parsed _ _ => Failed input "parenthesize a record literal in an arrow body";
-      Failed _ _ => runParser expr input;
+      Parsed _ _ =>
+        Failed input "parenthesize a record literal in an arrow body";
+      Failed _ _ =>
+        runParser expr input;
     });
 
+# Read typed parameters, a return annotation, and an expression body.
 let parseArrowFunction (expr: Parser Expr): Parser Expr = do (bindP) {
   let! parameters = parseParameters parseType;
   let! result = parseTypeAnnotation;
@@ -108,66 +136,84 @@ let parseArrowFunction (expr: Parser Expr): Parser Expr = do (bindP) {
   pureP (FnExpr parameters result body)
 };
 
+# Try an arrow function before falling back to a parenthesized expression.
 let parsePrimary (expr: Parser Expr): Parser Expr =
   orP parseAtomicExpr
     (orP (parseArrowFunction expr)
       (orP (parens expr) (parseRecordExpr expr)));
 
+# Read call arguments and return a function that attaches them to a callee.
 let parseCallSuffix (expr: Parser Expr): Parser (Expr -> Expr) =
   mapP (fn args => fn callee => AppExpr callee args)
     (parens (separatedP expr (symbol ",") false));
 
+# Read a field name after a dot and return a function that attaches it to a receiver.
 let parseFieldSuffix: Parser (Expr -> Expr) = do (bindP) {
   symbol ".";
   let! name = nameToken;
   pureP (fn record => FieldExpr record name)
 };
 
+# Apply calls and field accesses in the order they appear in the source.
 letrec applySuffixes (expr: Expr) (suffixes: [Expr -> Expr]): Expr =
   match suffixes {
-    [] => expr;
-    suffix :: rest => applySuffixes (suffix expr) rest;
+    [] =>
+      expr;
+    suffix :: rest =>
+      applySuffixes (suffix expr) rest;
   };
 
+# Attach any following call and field suffixes to a primary expression.
 let parsePostfix (expr: Parser Expr): Parser Expr = do (bindP) {
   let! primary = parsePrimary expr;
   let! suffixes = manyP (orP (parseCallSuffix expr) parseFieldSuffix);
   pureP (applySuffixes primary suffixes)
 };
 
+# Read prefix negation operators recursively before parsing the operand.
 letrec parseUnary (postfix: Parser Expr): Parser Expr = do (bindP) {
   let! prefix = optionalP (orP (mapP (fn _ => NotOp) (opToken "!"))
     (mapP (fn _ => NegateOp) (opToken "-")));
   match prefix {
-    None => postfix;
-    Some op => mapP (UnaryExpr op) (parseUnary postfix);
+    None =>
+      postfix;
+    Some op =>
+      mapP (UnaryExpr op) (parseUnary postfix);
   }
 };
 
+# Turn a matched operator into a function that builds a binary AST node.
 let binaryOperator (spelling: String) (op: BinOp): Parser (Expr -> Expr -> Expr) =
   mapP (fn _ => BinExpr op) (opToken spelling);
 
+# Group multiplication and division from left to right.
 let parseMultiplication (unary: Parser Expr): Parser Expr =
   chainl1 unary (orP (binaryOperator "*" MultOp) (binaryOperator "/" DivOp));
 
+# Group addition and subtraction from left to right.
 let parseAddition (multiplication: Parser Expr): Parser Expr =
   chainl1 multiplication (orP (binaryOperator "+" AddOp) (binaryOperator "-" SubOp));
 
+# Read relational operators with addition as the operand level.
 let parseComparison (addition: Parser Expr): Parser Expr =
   chainl1 addition
     (orP (binaryOperator "<" LessThanOp)
       (orP (binaryOperator "<=" LessThanEqOp)
         (orP (binaryOperator ">" GreaterThanOp) (binaryOperator ">=" GreaterThanEqOp))));
 
+# Read strict equality and inequality with comparison as the operand level.
 let parseEquality (comparison: Parser Expr): Parser Expr =
   chainl1 comparison (orP (binaryOperator "===" EqOp) (binaryOperator "!==" NotEqOp));
 
+# Read logical AND with equality as the operand level.
 let parseLogicalAnd (equality: Parser Expr): Parser Expr =
   chainl1 equality (binaryOperator "&&" AndOp);
 
+# Read logical OR with logical AND as the operand level.
 let parseLogicalOr (logicalAnd: Parser Expr): Parser Expr =
   chainl1 logicalAnd (binaryOperator "||" OrOp);
 
+# Recognize an assignment only when a name is followed by a standalone equals sign.
 let assignmentTarget: Parser (Option String) =
   orP (do (bindP) {
     let! name = nameToken;
@@ -175,11 +221,13 @@ let assignmentTarget: Parser (Option String) =
     pureP (Some name)
   }) (pureP None);
 
+# Recurse on the right of assignment and otherwise enter the binary precedence levels.
 letrec expressionRule (_: Unit): Parser Expr = do (bindP) {
   let expr = deferP expressionRule;
   let! target = assignmentTarget;
   match target {
-    Some name => mapP (AssignExpr name) expr;
+    Some name =>
+      mapP (AssignExpr name) expr;
     None =>
       let unary = parseUnary (parsePostfix expr) in
       parseLogicalOr (parseLogicalAnd (parseEquality (parseComparison
@@ -187,9 +235,11 @@ letrec expressionRule (_: Unit): Parser Expr = do (bindP) {
   }
 };
 
+# Expose the expression parser with recursion deferred until it receives input.
 let parseExpr: Parser Expr = deferP expressionRule;
 
 # Statement dispatch commits to a rule after its leading keyword or brace.
+# Read a declaration after let, including its initializer and semicolon.
 let parseLetStmt: Parser Stmt = do (bindP) {
   let! name = nameToken;
   let! annotation = optionalP parseTypeAnnotation;
@@ -199,17 +249,20 @@ let parseLetStmt: Parser Stmt = do (bindP) {
   pureP (LetStmt name annotation initializer)
 };
 
+# Read statements after the opening brace and require the closing brace.
 let parseBlockBody (statement: Parser Stmt): Parser Stmt = do (bindP) {
   let! body = manyP statement;
   symbol "}";
   pureP (BlockStmt body)
 };
 
+# Read a brace-delimited sequence of statements.
 let parseBlock (statement: Parser Stmt): Parser Stmt = do (bindP) {
   symbol "{";
   parseBlockBody statement
 };
 
+# Read the condition and body after if, plus an optional else block.
 let parseIfStmt (block: Parser Stmt): Parser Stmt = do (bindP) {
   let! condition = parens parseExpr;
   let! yes = block;
@@ -220,18 +273,21 @@ let parseIfStmt (block: Parser Stmt): Parser Stmt = do (bindP) {
   pureP (IfStmt condition yes no)
 };
 
+# Read the condition and block after while.
 let parseWhileStmt (block: Parser Stmt): Parser Stmt = do (bindP) {
   let! condition = parens parseExpr;
   let! body = block;
   pureP (WhileStmt condition body)
 };
 
+# Read an expression followed by a semicolon.
 let parseExprStmt: Parser Stmt = do (bindP) {
   let! expr = parseExpr;
   symbol ";";
   pureP (ExprStmt expr)
 };
 
+# Choose a statement parser from the leading keyword or brace.
 letrec statementRule (_: Unit): Parser Stmt = do (bindP) {
   let statement = deferP statementRule;
   let block = parseBlock statement;
@@ -243,8 +299,10 @@ letrec statementRule (_: Unit): Parser Stmt = do (bindP) {
   rule
 };
 
+# Expose the statement parser with recursion deferred for nested blocks.
 let parseStatement: Parser Stmt = deferP statementRule;
 
+# Skip leading trivia and require the parser to reach the end of input.
 let completeP (body: Parser a): Parser a = do (bindP) {
   skipTrivia;
   let! value = body;
@@ -252,12 +310,5 @@ let completeP (body: Parser a): Parser a = do (bindP) {
   pureP value
 };
 
+# Read a complete source file as a sequence of statements.
 let parseProgram: Parser Program = completeP (mapP Program (manyP parseStatement));
-
-type alias ParseError = { pos: Int, msg: String };
-
-let parse (source: String): Result Program ParseError =
-  match runParser parseProgram source {
-    Parsed program _ => Ok program;
-    Failed rest message => Err { pos = str_len source - str_len rest, msg = message };
-  };

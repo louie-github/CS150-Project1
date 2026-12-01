@@ -1,0 +1,7 @@
+include "parser.kl";
+
+let main: IO Unit = do (bindIO) {
+  outputLnIO (show (parse "let x: number = 1;"));
+
+  outputLnIO "----- End of program -----"
+};

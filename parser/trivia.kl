@@ -1,14 +1,18 @@
+# Match one space, tab, carriage return, or line feed.
 let whitespaceChar: Parser String = satisfies (fn c =>
   c == " " || c == "\t" || c == "\n" || c == "\r");
 
+# Consume a run of whitespace characters.
 let skipWhitespace: Parser Unit =
   mapP (fn _ => unit) (manyP whitespaceChar);
 
+# Consume a line comment up to the newline or end of input.
 let skipComment: Parser Unit = do (bindP) {
   exact "//";
   manyP (satisfies (fn c => c != "\n" && c != "\r"));
   pureP unit
 };
 
+# Consume any interleaving of whitespace and line comments.
 let skipTrivia: Parser Unit =
   mapP (fn _ => unit) (manyP (orP (mapP (fn _ => unit) whitespaceChar) skipComment));

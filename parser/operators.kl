@@ -4,26 +4,35 @@ let operatorSpellings: [String] = [
   "=", "<", ">", "!", "+", "-", "*", "/"
 ];
 
+# Match one operator spelling and reject prefixes of longer operators.
 let operatorIs (expected: String): Parser String =
   Parser (fn input =>
     match runParser (exact expected) input {
       Parsed actual rest =>
-        if str_len rest == 0 then Parsed actual rest
-        else {
-          let next = str_at rest 0;
-          let equalPrefix = expected == "=" || expected == "!" || expected == "<" || expected == ">";
-          if (equalPrefix && next == "=") || (expected == "=" && next == ">") then
-            Failed input (str_concat "expected " expected)
-          else Parsed actual rest
-        };
-      Failed rest message => Failed rest message;
+        if str_len rest == 0 then
+          Parsed actual rest
+        else
+          {
+            let next = str_at rest 0;
+            let equalPrefix = expected == "=" || expected == "!" || expected == "<" || expected == ">";
+            if (equalPrefix && next == "=") || (expected == "=" && next == ">") then
+              Failed input (str_concat "expected " expected)
+            else
+              Parsed actual rest
+          };
+      Failed rest message =>
+        Failed rest message;
     });
 
+# Read an operator by trying known spellings in longest-first order.
 let operator: Parser String = {
+  # Try each candidate spelling from the same input position until one matches.
   letrec firstMatch (spellings: [String]): Parser String =
     match spellings {
-      [] => failP "expected operator";
-      spelling :: rest => orP (operatorIs spelling) (firstMatch rest);
+      [] =>
+        failP "expected operator";
+      spelling :: rest =>
+        orP (operatorIs spelling) (firstMatch rest);
     };
   firstMatch operatorSpellings
 };
