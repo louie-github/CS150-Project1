@@ -105,8 +105,9 @@ letrec manyP (p: Parser a): Parser [a] = Parser (fn input =>
       Parsed [] input;
  
     Parsed x rest =>
-      parse (mapP (fn xs => x :: xs)
-                  (manyP p)) rest;
+      # explicit check if the string got shorter
+      if str_len rest >= str_len input then Failed
+      else parse (mapP (fn xs => x :: xs) (manyP p)) rest;
   });
 
 # someP :: Parser a -> Parser [a]
