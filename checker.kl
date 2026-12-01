@@ -105,7 +105,7 @@ letrec findTypeField (name: String) (fields: [TypeField]): Option Type =
 
 // compare two types
 letrec sameType (a: Type) (b: Type): Bool = 
-  letrec compareTypes (xs: [Type]) (ys: [Type]): Bool =
+  letrec compareParameters (xs: [Parameter]) (ys: [Parameter]): Bool =
     match xs {
       [] =>
         match ys {
@@ -113,11 +113,11 @@ letrec sameType (a: Type) (b: Type): Bool =
           _ => false;
         };
 
-      x :: xRest =>
+      Parameter _ x :: xRest =>
         match ys {
           [] => false;
-          y :: yRest =>
-            sameType x y && compareTypes xRest yRest;
+          Parameter _ y :: yRest =>
+            sameType x y && compareParameters xRest yRest;
         };
     }
   in
@@ -160,7 +160,7 @@ letrec sameType (a: Type) (b: Type): Bool =
     FuncType args ret =>
       match b {
         FuncType args_ ret_ =>
-          compareTypes args args_ && sameType ret ret_;
+          compareParameters args args_ && sameType ret ret_;
         _ => false;
       };
 
@@ -185,12 +185,15 @@ letrec containsName (name: String) (names: [String]): Bool =
 
 // check if type annoations is well-formed
 letrec validateType (typ: Type): Result Unit TypeError =
-  letrec validateTypes (types: [Type]): Result Unit TypeError =
-    match types {
+  letrec validateParameters (parameters: [Parameter]) (seen: [String]): Result Unit TypeError =
+    match parameters {
       [] => Ok unit;
 
-      first :: rest =>
-        bindResult (validateType first) (fn _ => validateTypes rest);
+      Parameter name typ :: rest =>
+        if containsName name seen then
+          Err (TypeError "Duplicate function-type parameter")
+        else
+          bindResult (validateType typ) (fn _ => validateParameters rest (name :: seen));
     }
   in
   letrec validateFields (fields: [TypeField]) (seen: [String]): Result Unit TypeError =
@@ -210,61 +213,10 @@ letrec validateType (typ: Type): Result Unit TypeError =
     NullType => Ok unit;
 
     FuncType args ret =>
-      bindResult (validateTypes args) (fn _ => validateType ret);
+      bindResult (validateParameters args []) (fn _ => validateType ret);
 
     RecordType fields =>
       validateFields fields [];
-  };
-
-// 3b
-
-// check expr type
-letrec checkExpr (expr: Expr) (env: TypeEnv): Result Type TypeError = 
-  match expr {
-    NumberExpr _ =>
-      Ok NumberType;
-
-    StringExpr _ =>
-      Ok StringType;
-
-    BoolExpr _ =>
-      Ok BoolType;
-
-    NullExpr _ =>
-      Ok NullType;
-
-    VarExpr name =>
-      match lookupType name env {
-        Some typ =>
-          Ok typ;
-
-        None =>
-          Error (TypeError "Unbound var");
-      }
-
-    AssignExpr name value =>
-     match lookupType name env {
-        Some dectyp =>
-          bindResult (checkExpr value env) (fn typ =>
-            if sameType dectyp typ then
-              Ok dectyp
-            else
-              Err (TypeError "Assignment typ mismatch"));
-        None =>
-          Error (TypeError "Assignment to unbound var");
-   
-      };
-      
-    UnaryExpr op operand =>
-      bindResult (checkExpr operand env) (fn typ =>
-        checkUnary op typ);
-
-    BinExpr op left right =>
-      bindResult (checkExpr left env) (fn leftType =>
-        bindResult (checkExpr right env) (fn rightType =>
-          checkBinary op leftType rightType));
-    _ =>
-      Err (TypeError "Unsupported");
   };
 
 // 3c
@@ -369,5 +321,53 @@ let checkBinary (op: BinOp) (left: Type) (right: Type): Result Type TypeError =
       checkLogicalBinary left right;
   };
 
-let main: IO Unit =
-    outputLnIO "Checker compiled successfully";
+// 3b
+
+// check expr type
+letrec checkExpr (expr: Expr) (env: TypeEnv): Result Type TypeError =
+  match expr {
+    NumberExpr _ =>
+      Ok NumberType;
+
+    StringExpr _ =>
+      Ok StringType;
+
+    BoolExpr _ =>
+      Ok BoolType;
+
+    NullExpr =>
+      Ok NullType;
+
+    VarExpr name =>
+      match lookupType name env {
+        Some typ =>
+          Ok typ;
+
+        None =>
+          Err (TypeError "Unbound var");
+      };
+
+    AssignExpr name value =>
+     match lookupType name env {
+        Some dectyp =>
+          bindResult (checkExpr value env) (fn typ =>
+            if sameType dectyp typ then
+              Ok dectyp
+            else
+              Err (TypeError "Assignment typ mismatch"));
+        None =>
+          Err (TypeError "Assignment to unbound var");
+
+      };
+
+    UnaryExpr op operand =>
+      bindResult (checkExpr operand env) (fn typ =>
+        checkUnary op typ);
+
+    BinExpr op left right =>
+      bindResult (checkExpr left env) (fn leftType =>
+        bindResult (checkExpr right env) (fn rightType =>
+          checkBinary op leftType rightType));
+    _ =>
+      Err (TypeError "Unsupported");
+  };
