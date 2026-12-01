@@ -1,0 +1,19 @@
+# Longer spellings must precede their prefixes.
+let operatorSpellings: [String] = [
+  "===", "!==", "=>", "<=", ">=", "&&", "||",
+  "=", "<", ">", "!", "+", "-", "*", "/"
+];
+
+let operator: Parser String = {
+  letrec firstMatch (spellings: [String]): Parser String =
+    match spellings {
+      [] => failP;
+      spelling :: rest => orP (exact spelling) (firstMatch rest);
+    };
+  firstMatch operatorSpellings
+};
+
+let operatorIs (expected: String): Parser String = do (bindP) {
+  let! actual = operator;
+  if actual == expected then pureP actual else failP
+};

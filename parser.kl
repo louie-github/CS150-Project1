@@ -3,3 +3,4 @@ include "parser/trivia.kl";
 include "parser/identifiers.kl";
 include "parser/numbers.kl";
 include "parser/strings.kl";
+include "parser/operators.kl";

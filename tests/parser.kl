@@ -18,6 +18,25 @@ let checkParse (parser: Parser a) (equal: a -> a -> Bool)
 let checkString (parser: Parser String) (input: String) (expected: ParseResult String): IO Unit =
   checkParse parser (fn actual expected => actual == expected) input expected;
 
+let testOperators: IO Unit = do (bindIO) {
+  let checkOperator = checkString operator;
+  checkOperator "===x" (Parsed "===" "x");
+  checkOperator "!==x" (Parsed "!==" "x");
+  checkOperator "=>x" (Parsed "=>" "x");
+  checkOperator "<=x" (Parsed "<=" "x");
+  checkOperator ">=x" (Parsed ">=" "x");
+  checkOperator "&&x" (Parsed "&&" "x");
+  checkOperator "||x" (Parsed "||" "x");
+  checkOperator "/x" (Parsed "/" "x");
+  checkString (operatorIs "=") "=x" (Parsed "=" "x");
+  checkString (operatorIs "=") "===x" Failed;
+  checkString (operatorIs "=") "=>x" Failed;
+  checkString (operatorIs "<") "<=x" Failed;
+  checkString (operatorIs "===") "= = =" Failed;
+  checkOperator "& &" Failed;
+  outputLnIO "Operator tests passed"
+};
+
 let testTrivia: IO Unit = do (bindIO) {
   let checkSkip = fn parser => checkParse parser (fn _ _ => true);
   checkSkip skipWhitespace " \t\r\nname" (Parsed unit "name");
