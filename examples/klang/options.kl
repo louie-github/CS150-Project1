@@ -1,0 +1,10 @@
+# Built-in Option type: string_to_int returns Option Int.
+let describe (o : Option Int) : String = match o {
+  None => "not a number";
+  Some n => str_concat "parsed " (int_to_string n);
+};
+
+let main : IO Unit = do (bindIO) {
+  let! _ = outputLnIO (describe (string_to_int "42"));
+  outputLnIO (describe (string_to_int "forty-two"))
+};

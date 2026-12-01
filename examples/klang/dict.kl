@@ -1,0 +1,7 @@
+# Dict (sorted-map) builtins require an explicit comparison function.
+let main : IO Unit = do (bindIO) {
+  let counts = dict_insert "b" 2 (dict_insert "a" 1 (dict_empty str_compare));
+  let! _ = outputLnIO (show (dict_entries (dict_insert "c" 3 counts)));
+  let! _ = outputLnIO (str_concat "size = " (int_to_string (dict_size counts)));
+  outputLnIO (show (dict_get "a" counts))
+};

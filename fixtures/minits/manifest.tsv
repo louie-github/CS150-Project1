@@ -1,0 +1,68 @@
+# id	stage	expectation
+# stage: ok | parse | type | runtime
+# expectation: MiniTS literal syntax, ';'-separated. '!name' = must be absent from globals.
+# 'record.f' checks a field of a global record; '{}' = empty record.
+ok_while_product	ok	n=1; result=120
+ok_counter_closure	ok	counter=2; a=1; b=2
+ok_make_adder	ok	result=15
+ok_record_student	ok	name="Alice"; nextYear=2027
+ok_escaping_closure	ok	result=42; !x
+ok_lexical_scope	ok	x=10; result=10; !y
+ok_apply_twice	ok	result=12
+ok_compose_chain	ok	result=12
+ok_independent_counters	ok	a=1; b=2; c=11; d=3; !start
+ok_param_not_caller	ok	n=5; result=6
+ok_functions_in_records	ok	result=16; message="Hello, MiniTS"
+ok_short_circuit	ok	x=7; a=false; b=true; c=true; d=true
+ok_left_to_right	ok	p.first=1; p.second=2; r.first=3; r.second=4; x=4
+ok_false_loop_condition	ok	x=3
+ok_empty_program	ok	
+ok_empty_block	ok	
+ok_empty_record	ok	r={}
+ok_zero_arg_fn	ok	result=7
+ok_precedence	ok	a=7; b=9; c=5; d=26
+ok_assignment_value	ok	x=5; y=5; z=5
+ok_string_escapes	ok	quote="\""; backslash="\\"; mixed="a\tb"
+ok_record_type_reorder	ok	result=3
+ok_shadowing	ok	x=1; result=1; !y
+ok_postfix_chain	ok	result=4
+ok_if_else	ok	x=21
+ok_if_without_else	ok	x=1
+ok_keyword_prefix	ok	letter=3; result=4
+ok_comments_whitespace	ok	x=1; result=2
+ok_recursive_by_assignment	ok	result=120
+ok_unreached_div_zero	ok	x=0; y=false
+ok_loop_closure_capture	ok	result=5
+ok_null_and_equality	ok	n=null; a=true; b=false
+ok_unary	ok	a=-3; b=false; c=true; d=2
+ok_division	ok	half=2.5; neg=-3.5
+ok_comparisons	ok	a=true; b=true; c=true; d=false
+ok_arrow_vs_paren	ok	result=10
+ok_operator_longest_match	ok	a=true; b=true; c=true; d=true; f=3
+err_parse_unterminated_string	parse	unterminated string at EOF
+err_parse_unescaped_newline	parse	raw newline inside string
+err_parse_unknown_escape	parse	unknown escape \q
+err_parse_split_operator	parse	split === written as = = =
+err_parse_trailing_text	parse	non-comment text after program
+err_parse_reserved_identifier	parse	reserved word number used as identifier
+err_parse_missing_initializer	parse	let without initialiser
+err_parse_unclosed_block	parse	block not closed
+err_parse_bad_assign_target	parse	assignment target is not an identifier
+err_type_assign_mismatch	type	assignment initialiser/assigned value type mismatch
+err_type_fn_return	type	arrow body type != declared return type
+err_type_nonbool_condition	type	if condition is number, not boolean
+err_type_dup_local	type	duplicate declaration x in one scope
+err_type_bad_arg	type	argument boolean where number expected
+err_type_record_extra_field	type	record value has field y absent from annotation
+err_type_unbound_initializer	type	initialiser refers to x before the new binding (T-Let)
+err_type_arity	type	call with 2 arguments to 1-parameter function
+err_type_dup_field_value	type	duplicate field x in record value (T-Record)
+err_type_dup_field_type	type	duplicate field x in record type annotation
+err_type_dup_param_type	type	duplicate parameter name in function type annotation
+err_type_missing_field	type	record annotation requires field y
+err_type_nonfunction_call	type	callee has type number
+err_type_eq_mixed	type	=== operands are different primitive types
+err_type_null_arith	type	+ on null
+err_type_let_ann_mismatch	type	annotated let x : number = string
+err_type_unbound_var	type	unbound name z in initialiser (T-Var)
+err_rt_div_zero	runtime	DivisionByZero

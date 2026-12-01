@@ -1,0 +1,12 @@
+# Type annotations, function sugar, recursion, and int/string conversion.
+letrec factorial (n : Int) : Int = if n <= 1 then 1 else n * factorial (n - 1);
+
+let abs (n : Int) : Int = if n < 0 then -n else n;
+
+let hypotenuse_sq (a : Float) (b : Float) : Float = (a *. a) +. (b *. b);
+
+let main : IO Unit = do (bindIO) {
+  let! _ = outputLnIO (str_concat "10! = " (int_to_string (factorial 10)));
+  let! _ = outputLnIO (str_concat "abs(-7) = " (int_to_string (abs (-7))));
+  outputLnIO (str_concat "3^2+4^2 = " (float_to_string (hypotenuse_sq 3.0 4.0)))
+};

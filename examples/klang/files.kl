@@ -1,0 +1,7 @@
+# Filesystem IO: relative paths only (host-absolute paths are refused).
+let main : IO Unit = do (bindIO) {
+  let! _ = write_file "example-output.txt" "written by KLang\n";
+  let! contents = read_file "example-output.txt";
+  let! _ = outputLnIO (str_concat "length=" (int_to_string (str_len contents)));
+  outputLnIO contents
+};

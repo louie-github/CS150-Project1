@@ -1,0 +1,2 @@
+# Minimal pure-hm program: every pure dialect requires a `main : IO Unit` action.
+let main : IO Unit = outputLnIO "Hello, KLang!";

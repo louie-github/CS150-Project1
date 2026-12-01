@@ -1,0 +1,15 @@
+# Record types, record literals, projection, and type aliases.
+type alias Point = { x : Int, y : Int };
+
+let origin : Point = { x = 0, y = 0 };
+
+let translate (p : Point) (dx : Int) (dy : Int) : Point = { x = p.x + dx, y = p.y + dy };
+
+let manhattan (p : Point) : Int = let ax = if p.x < 0 then -p.x else p.x in
+                                  let ay = if p.y < 0 then -p.y else p.y in
+                                  ax + ay;
+
+let main : IO Unit = do (bindIO) {
+  let! _ = outputLnIO (show (translate origin 3 (-4)));
+  outputLnIO (str_concat "|p| = " (int_to_string (manhattan (translate origin (-3) 4))))
+};

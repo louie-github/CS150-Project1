@@ -1,0 +1,7 @@
+# Interact with the outside world: inputIO, args (an IO action), eprint.
+let main : IO Unit = do (bindIO) {
+  let! argv = args;
+  let! line = inputIO;
+  let! _ = eprint (str_concat "debug: " (show argv));
+  outputLnIO (str_concat "you said: " line)
+};

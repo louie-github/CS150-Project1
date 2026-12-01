@@ -1,0 +1,14 @@
+# String builtins. Note argument orders:
+#   str_replace subject old new
+#   str_slice   subject start end
+#   str_join    concatenates with NO separator
+let main : IO Unit = do (bindIO) {
+  let! _ = outputLnIO (str_replace "hello world" "o" "0");
+  let! _ = outputLnIO (str_slice "abcdef" 2 5);
+  let! _ = outputLnIO (str_join ["a", "-", "b"]);
+  let! _ = outputLnIO (str_concat "len=" (int_to_string (str_len "hello")));
+  let! _ = outputLnIO (show (string_to_int "123"));
+  let! _ = outputLnIO (show (str_contains "hello" "ell"));
+  let! _ = outputLnIO (int_to_string (str_ord "A"));
+  outputLnIO (int_to_string (str_compare "a" "b"))
+};

@@ -1,0 +1,15 @@
+# Lists, cons patterns, multi-arm `match`, and a recursive fold.
+letrec sum (xs : [Int]) : Int = match xs {
+  [] => 0;
+  h :: t => h + sum t;
+};
+
+letrec map (f : Int -> Int) (xs : [Int]) : [Int] = match xs {
+  [] => [];
+  h :: t => f h :: map f t;
+};
+
+let main : IO Unit = do (bindIO) {
+  let! _ = outputLnIO (show (map (fn x => x * x) [1, 2, 3, 4]));
+  outputLnIO (show (sum [1, 2, 3, 4, 5]))
+};

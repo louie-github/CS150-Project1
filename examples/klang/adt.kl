@@ -1,0 +1,20 @@
+# Algebraic data types, constructor patterns, and exhaustive matching.
+type Shape = Circle Int | Rect Int Int | Point;
+
+let area (s : Shape) : Int = match s {
+  Circle r => 3 * r * r;
+  Rect w h => w * h;
+  Point => 0;
+};
+
+let describe (s : Shape) : String = match s {
+  Circle r => str_concat "circle r=" (int_to_string r);
+  Rect w h => str_concat "rect " (str_concat (int_to_string w) (str_concat "x" (int_to_string h)));
+  Point => "point";
+};
+
+let main : IO Unit = do (bindIO) {
+  let! _ = outputLnIO (str_concat (describe (Circle 2)) (str_concat " area=" (int_to_string (area (Circle 2)))));
+  let! _ = outputLnIO (str_concat (describe (Rect 3 4)) (str_concat " area=" (int_to_string (area (Rect 3 4)))));
+  outputLnIO (str_concat (describe Point) (str_concat " area=" (int_to_string (area Point))))
+};
