@@ -1,8 +1,17 @@
 include "parser.kl";
 include "tests/parser.kl";
 
-let main: IO Unit = do (bindIO) {
+let testParsers: IO Unit = do (bindIO) {
   testIdentifiers;
   testNumbers;
-  testStrings
+  testStrings;
+  testTrivia;
+
+  outputLnIO "----- Parser tests done -----"
+};
+
+let main: IO Unit = do (bindIO) {
+  testParsers;
+
+  outputLnIO "----- Main tests done -----"
 };

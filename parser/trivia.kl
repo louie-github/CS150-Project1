@@ -1,0 +1,14 @@
+let whitespaceChar: Parser String = satisfies (fn c =>
+  c == " " || c == "\t" || c == "\n" || c == "\r");
+
+let skipWhitespace: Parser Unit =
+  mapP (fn _ => unit) (manyP whitespaceChar);
+
+let skipComment: Parser Unit = do (bindP) {
+  exact "//";
+  manyP (satisfies (fn c => c != "\n" && c != "\r"));
+  pureP unit
+};
+
+let skipTrivia: Parser Unit =
+  mapP (fn _ => unit) (manyP (orP (mapP (fn _ => unit) whitespaceChar) skipComment));

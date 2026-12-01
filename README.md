@@ -3,6 +3,6 @@
 ## Current State of the Project
 - Dialect: `pure-hm`
 - `syntax.kl`: relatively stable and complete
-- `parser.kl`: in early stages, mostly unit parsers from the lectures
+- `parser.kl` loads the parser modules in `parser/`. Shared combinators and text parsers live in `utils.kl`, with separate files for whitespace and comments, identifiers, numbers, and strings.
 - `checker.kl`: till 3c
 - `eval.kl`: Empty

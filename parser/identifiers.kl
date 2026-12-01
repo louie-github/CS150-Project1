@@ -1,0 +1,38 @@
+# [A-Za-z_][A-Za-z0-9_]*
+let identifier: Parser String = {
+  # Must start with [A-Za-z_]
+  let start: Parser String = satisfies (fn c => {
+    let code = str_ord c;
+    (code >= str_ord "A" && code <= str_ord "Z") ||
+    (code >= str_ord "a" && code <= str_ord "z") ||
+    c == "_"
+  });
+  do (bindP) {
+    let! first = start;
+    # Digits only allowed after first character
+    let! rest = manyP (orP start digit);
+    pureP (str_join (first :: rest))
+  }
+};
+
+
+let reservedKeywords: [String] =
+  ["let", "if", "else", "while", "true", "false", "null", "number", "boolean", "string"];
+
+letrec contains (items: [String]) (target: String): Bool =
+  match items {
+    [] => false;
+    item :: rest =>
+      if item == target then
+        true
+      else
+        contains rest target;
+  };
+
+let validIdentifier: Parser String = do (bindP) {
+  let! name = identifier;
+  if contains reservedKeywords name then
+    failP
+  else
+    pureP name
+};

@@ -1,0 +1,25 @@
+# digitsValue :: Int -> [String] -> Int
+# Accumulate String List of Digits into Integer
+letrec digitsValue (acc: Int) (digits: [String]): Int =
+  match digits {
+    [] => acc;
+    c :: rest =>
+      digitsValue (10 * acc + str_ord c - str_ord "0") rest;
+  };
+# Parser Int
+# Convert Digits into Integer
+let int: Parser Int = 
+  mapP (digitsValue 0) (someP digit);
+
+let numberLiteral: Parser Float = {
+  let fraction: Parser String = do (bindP) {
+    char ".";
+    let! digits = someP digit;
+    pureP (str_join ("." :: digits))
+  };
+  mapP string_to_float (do (bindP) {
+    let! digits = someP digit;
+    let! suffix = orP fraction (pureP ".0");
+    pureP (str_concat (str_join digits) suffix)
+  })
+};
