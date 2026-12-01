@@ -207,3 +207,44 @@ let numberLiteral: Parser Float = {
     pureP (str_concat (str_join digits) suffix)
   })
 };
+
+type alias StringEscape = { code: String, value: String };
+
+let escapeSequences: [StringEscape] = [
+  { code = "\"", value = "\"" },
+  { code = "\\", value = "\\" },
+  { code = "n", value = "\n" },
+  { code = "r", value = "\r" },
+  { code = "t", value = "\t" }
+];
+
+let escapeCode: Parser String = {
+  letrec decode (code: String) (entries: [StringEscape]): Parser String =
+    match entries {
+      [] => failP;
+      entry :: rest =>
+        if code == entry.code then pureP entry.value else decode code rest;
+    };
+  do (bindP) {
+    let! code = item;
+    decode code escapeSequences
+  }
+};
+
+let stringChar: Parser String = do (bindP) {
+  let! c = item;
+  match c {
+    "\\" => escapeCode; # attempt to parse escape sequence
+    "\"" => failP; # fail here to terminate parsing
+    "\n" => failP; # unterminated newline
+    "\r" => failP; # unterminated newline
+    _ => pureP c;
+  }
+};
+
+let stringLiteral: Parser String = do (bindP) {
+  char "\"";
+  let! chars = manyP stringChar;
+  char "\"";
+  pureP (str_join chars)
+};

@@ -1,9 +1,10 @@
-let checkIdentifier (input: String) (expected: ParseResult String): IO Unit = {
-  let actual = parse validIdentifier input;
+let checkParse (parser: Parser a) (equal: a -> a -> Bool)
+    (input: String) (expected: ParseResult a): IO Unit = {
+  let actual = parse parser input;
   let passed = match actual, expected {
     Failed, Failed => true;
-    Parsed name rest, Parsed expectedName expectedRest =>
-      name == expectedName && rest == expectedRest;
+    Parsed value rest, Parsed expectedValue expectedRest =>
+      equal value expectedValue && rest == expectedRest;
     _, _ => false;
   };
   if passed then
@@ -14,7 +15,11 @@ let checkIdentifier (input: String) (expected: ParseResult String): IO Unit = {
   }
 };
 
+let checkString (parser: Parser String) (input: String) (expected: ParseResult String): IO Unit =
+  checkParse parser (fn actual expected => actual == expected) input expected;
+
 let testIdentifiers: IO Unit = do (bindIO) {
+  let checkIdentifier = checkString validIdentifier;
   checkIdentifier "a" (Parsed "a" "");
   checkIdentifier "_x9Z;" (Parsed "_x9Z" ";");
   checkIdentifier "letter9" (Parsed "letter9" "");
@@ -25,23 +30,9 @@ let testIdentifiers: IO Unit = do (bindIO) {
   outputLnIO "Identifier tests passed"
 };
 
-let checkNumber (input: String) (expected: ParseResult Float): IO Unit = {
-  let actual = parse numberLiteral input;
-  let passed = match actual, expected {
-    Failed, Failed => true;
-    Parsed value rest, Parsed expectedValue expectedRest =>
-      value <=. expectedValue && value >=. expectedValue && rest == expectedRest;
-    _, _ => false;
-  };
-  if passed then
-    pureIO unit
-  else do (bindIO) {
-    outputLnIO (str_join ["Input ", show input, ": expected ", show expected, ", got ", show actual]);
-    exit 1
-  }
-};
-
 let testNumbers: IO Unit = do (bindIO) {
+  let checkNumber = checkParse numberLiteral
+    (fn actual expected => actual <=. expected && actual >=. expected);
   checkNumber "42" (Parsed 42.0 "");
   checkNumber "00012.50;" (Parsed 12.5 ";");
   checkNumber "00.25" (Parsed 0.25 "");
@@ -51,4 +42,42 @@ let testNumbers: IO Unit = do (bindIO) {
   checkNumber "-1" Failed;
   checkNumber "" Failed;
   outputLnIO "Number literal tests passed"
+};
+
+let testStrings: IO Unit = do (bindIO) {
+  let checkLiteral = checkString stringLiteral;
+  checkLiteral "\"\"" (Parsed "" "");
+  checkLiteral "\"\"next" (Parsed "" "next");
+  checkLiteral "\"x\"" (Parsed "x" "");
+  checkLiteral "\"hello\";" (Parsed "hello" ";");
+  checkLiteral "\"abc\"\"def\"" (Parsed "abc" "\"def\"");
+  checkLiteral "\"a\tb\"" (Parsed "a\tb" "");
+  checkLiteral "\"\\\"\\\\\\n\\r\\t\"" (Parsed "\"\\\n\r\t" "");
+  checkLiteral "\"a\\nb\";" (Parsed "a\nb" ";");
+  let longPlain = str_join [
+    "The first part contains letters, digits 0123456789, and punctuation. ",
+    "The second part contains // and braces { } inside the quoted text. ",
+    "The final part ends just before the closing quote."
+  ];
+  checkLiteral (str_join ["\"", longPlain, "\";"]) (Parsed longPlain ";");
+  let longEscaped = str_join [
+    "\"The label is \\\"MiniTS\\\" and the path is C:\\\\project.\\n",
+    "The next line starts with a tab:\\tvalue and ends with a carriage return.\\r",
+    "The final line leaves the following token untouched.\"next"
+  ];
+  let longDecoded = str_join [
+    "The label is \"MiniTS\" and the path is C:\\project.\n",
+    "The next line starts with a tab:\tvalue and ends with a carriage return.\r",
+    "The final line leaves the following token untouched."
+  ];
+  checkLiteral longEscaped (Parsed longDecoded "next");
+  checkLiteral "\"\\q\"" Failed;
+  checkLiteral "\"valid\\nthen invalid\\x\"" Failed;
+  checkLiteral "\"a\nb\"" Failed;
+  checkLiteral "\"a\rb\"" Failed;
+  checkLiteral "\"unfinished" Failed;
+  checkLiteral "\"unfinished\\" Failed;
+  checkLiteral "\"" Failed;
+  checkLiteral "bare" Failed;
+  outputLnIO "String literal tests passed"
 };
