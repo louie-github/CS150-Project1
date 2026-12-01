@@ -8,6 +8,8 @@ include "parser/operators.kl";
 include "parser/grammar.kl";
 
 
+# Public interface for the parser.
+
 type alias ParseError = { pos: Int, msg: String };
 
 let parse (source: String): Result Program ParseError =
